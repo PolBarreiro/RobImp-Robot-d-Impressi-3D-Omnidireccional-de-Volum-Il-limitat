@@ -14,14 +14,35 @@ megabytes instead of half a gigabyte.
 |---|---|
 | **Every call** | Anything that comes in is answered by the assistant. |
 | **Everyone except my contacts** | Saved contacts ring through to you normally. Everyone else is screened. |
-| **Suspected spam only** | Unknown numbers get a fast web search first. Only numbers the web reports as nuisance calls are answered; everything else rings through. |
+| **Suspected spam only** | Unknown numbers are checked against public spam lists held on the phone. Only reported nuisance numbers are answered; everything else rings through. |
 
 There is also an **Off** setting, so you can stop the assistant without
 uninstalling it.
 
-In every mode a saved contact is never treated as spam, and any lookup that is slow
-or fails is treated as "not spam". Letting an unknown call ring is a much smaller
-mistake than having a robot answer your doctor.
+In every mode a saved contact is never treated as spam, and a number that is not on
+a list rings through. If no list has been downloaded yet, spam mode answers nothing
+at all rather than guessing. Letting an unknown call ring is a much smaller mistake
+than having a robot answer your doctor.
+
+## Loud or silent
+
+Answering a call is only half the problem; the other half is whether your phone
+starts talking out loud in the room. There is a setting for that, and it is a real
+trade-off rather than a preference:
+
+| Audio mode | What you get | What it costs |
+|---|---|---|
+| **Loudspeaker** (default) | The whole conversation works. The assistant is heard by the caller, hears the reply, and you get a transcript and a summary. | Everyone near your phone hears it too. |
+| **Silent** | The ringer never sounds and nothing plays out loud. | The microphone usually cannot hear the caller, so you normally get a notification naming the caller and why it was screened, but no transcript. |
+
+The reason silent mode cannot have both is the same platform limit described under
+*What this cannot do* below: the assistant works through the handset's speaker and
+microphone, because the call's digital audio is reserved for the default dialer.
+Take the speaker away and the loop is broken.
+
+Silencing the ringer *before* it makes a sound requires the call screening role. If
+you would rather not grant that, grant Do Not Disturb access instead and the app
+mutes the ring stream as it picks up — the phone may chirp briefly first.
 
 ## The model
 
@@ -81,6 +102,7 @@ config is committed here.
 | `READ_CONTACTS` | The "except my contacts" mode. |
 | `INTERNET` | The model download and the spam lookup. |
 | `POST_NOTIFICATIONS` | The notification that is the whole point. |
+| Do Not Disturb access | Optional. Only for silent mode without the screening role, to mute the ring stream. |
 
 Optionally, grant the app the **call screening role** from the home screen. With it,
 Android hands the app each incoming call *before* the phone rings, which gives the
@@ -96,10 +118,11 @@ into the cellular uplink, or tapping the downlink, is reserved for the platform
 dialer. `MediaRecorder.AudioSource.VOICE_CALL` has been closed to third-party apps
 since Android 10.
 
-So the app does the only thing available to it: it answers the call, routes it to
-the **loudspeaker**, speaks the model's replies out loud, and listens through the
-microphone. The caller hears the assistant through the handset's own acoustic path,
-and the recogniser hears the caller through the speaker. That works, but:
+So in loudspeaker mode the app does the only thing available to it: it answers the
+call, routes it to the **loudspeaker**, speaks the model's replies out loud, and
+listens through the microphone. The caller hears the assistant through the
+handset's own acoustic path, and the recogniser hears the caller through the
+speaker. That works, but:
 
 - It is **noticeably worse in a noisy room**, and the phone will be audible to
   anyone nearby while a call is being handled.
@@ -107,6 +130,12 @@ and the recogniser hears the caller through the speaker. That works, but:
   aggressively than others.
 - Echo cancellation is doing real work here; expect the occasional turn where the
   assistant hears itself.
+
+Silent mode is the same limitation seen from the other side. Keeping the call off
+the loudspeaker keeps your room quiet, but it also takes away the path the
+recogniser was using, so the transcript usually comes back empty. The app says so
+in the notification rather than reporting that the caller stayed silent — they
+probably did not.
 
 If you want a clean digital audio path you need the app to be the **default dialer**
 with its own `InCallService` and self-managed connections, which is a much larger
@@ -123,20 +152,42 @@ Two more platform notes:
 - **Speech recognition** uses the system recogniser and prefers its offline model
   where one is installed. If no recogniser is available, the assistant still answers
   and closes politely, and the notification says the caller was not transcribed.
+- **Do Not Disturb access** is only needed for silent mode without the screening
+  role, and only to mute the ring stream.
 
 If the model is missing or fails to load, the app falls back to a short scripted
 exchange rather than sitting silent on an open line.
 
-## Spam lookup
+## Spam lists
 
-By default the lookup is a plain web search on the number, scored against nuisance
-call markers and the reverse-lookup sites that surface for reported numbers. It is
-capped at 2.5 seconds and cached for a week per number.
+Spam mode works from public lists of reported numbers, downloaded to the phone at
+most once a day and checked entirely offline afterwards. Nothing about a call
+leaves the device: the app downloads whole lists rather than asking anyone about a
+specific number.
 
-Scraping a search engine is fragile and against most search providers' terms at any
-volume. For anything beyond personal use, add **Google Programmable Search** API
-credentials in the app's advanced section — the lookup then uses the supported JSON
-API instead.
+| List | Coverage | Licence | Key needed |
+|---|---|---|---|
+| [`mv12star/lista-telefonos-spam`](https://github.com/mv12star/lista-telefonos-spam) | Spain, ~20,000 numbers, rebuilt daily | Unlicense (public domain) | No |
+| [`Oros42/phone-blacklist`](https://github.com/Oros42/phone-blacklist) | Crowdsourced, several countries, small | Unlicense (public domain) | No |
+| [FTC Do Not Call reports](https://www.ftc.gov/developer/api/v0/endpoints/do-not-call-dnc-reported-calls-data-api) | United States, every number reported to the FTC | US Government public domain | Yes — a free [api.data.gov](https://api.data.gov/signup/) key |
+
+Each list can be switched on or off individually. Numbers are stored as a sorted
+array of nine-digit keys — about 160 KB for twenty thousand numbers — and a lookup
+is a binary search, so it costs nothing while the phone is ringing.
+
+Comparing the last nine digits is what lets a call arriving as `+34600123456` match
+a list entry written `600123456`. Two numbers in different countries can in
+principle collide on those nine digits. The consequence of a collision is that the
+assistant answers a call that would otherwise have rung — which is the mode's whole
+purpose — so it is a fair trade for matching across formats.
+
+Coverage outside Spain and the US is thin, because free, openly licensed,
+machine-readable spam lists are genuinely rare. If you know a better list for your
+country, it is a URL in the app's settings, not a code change.
+
+This replaced an earlier design that searched the web per call. That version was
+slower at the worst possible moment, broke whenever a results page changed, and
+quietly told a search engine every number that rang you.
 
 ## Legal
 

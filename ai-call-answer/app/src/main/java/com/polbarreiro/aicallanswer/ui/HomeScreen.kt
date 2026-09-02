@@ -25,6 +25,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -42,7 +43,10 @@ import androidx.compose.ui.unit.dp
 import com.polbarreiro.aicallanswer.ai.ModelCatalog
 import com.polbarreiro.aicallanswer.ai.ModelState
 import com.polbarreiro.aicallanswer.data.AnswerMode
+import com.polbarreiro.aicallanswer.data.CallAudioMode
 import com.polbarreiro.aicallanswer.data.CallRecord
+import com.polbarreiro.aicallanswer.spam.SpamListSource
+import com.polbarreiro.aicallanswer.spam.SpamListState
 import java.text.DateFormat
 import java.util.Date
 
@@ -61,6 +65,8 @@ fun HomeScreen(
     val history by model.history.collectAsState()
     val selectedModel by model.selectedModel.collectAsState()
     val downloadUrl by model.downloadUrl.collectAsState()
+    val spamListState by model.spamListState.collectAsState()
+    val spamListRefreshing by model.spamListRefreshing.collectAsState()
 
     Scaffold(
         topBar = { TopAppBar(title = { Text("AI Call Answer") }) },
@@ -110,6 +116,25 @@ fun HomeScreen(
             }
 
             item {
+                AudioModeSection(current = settings.audioMode, onSelect = model::setAudioMode)
+            }
+
+            if (settings.mode == AnswerMode.SPAM_ONLY) {
+                item {
+                    SpamListSection(
+                        state = spamListState,
+                        sources = settings.spamSources,
+                        apiKey = settings.spamApiKey,
+                        refreshing = spamListRefreshing,
+                        onToggleSource = model::setSourceEnabled,
+                        onApiKeyChange = model::setSpamApiKey,
+                        onRefresh = { model.refreshSpamLists() },
+                        onOpenUrl = onOpenUrl,
+                    )
+                }
+            }
+
+            item {
                 ModelSection(
                     state = modelState,
                     selected = selectedModel,
@@ -131,13 +156,9 @@ fun HomeScreen(
                     greeting = settings.greeting,
                     persona = settings.persona,
                     maxTurns = settings.maxTurns,
-                    searchApiKey = settings.searchApiKey,
-                    searchEngineId = settings.searchEngineId,
                     onGreetingChange = model::setGreeting,
                     onPersonaChange = model::setPersona,
                     onMaxTurnsChange = model::setMaxTurns,
-                    onSearchApiKeyChange = model::setSearchApiKey,
-                    onSearchEngineIdChange = model::setSearchEngineId,
                 )
             }
 
@@ -193,8 +214,8 @@ private fun ModeSection(current: AnswerMode, onSelect: (AnswerMode) -> Unit) {
         ModeOption(
             selected = current == AnswerMode.SPAM_ONLY,
             title = "Suspected spam only",
-            detail = "Unknown numbers get a quick web search first. Only numbers reported " +
-                "as nuisance calls are answered - everything else rings through.",
+            detail = "Checked against spam lists downloaded to this phone. Only numbers " +
+                "reported as nuisance calls are answered - everything else rings through.",
             onSelect = { onSelect(AnswerMode.SPAM_ONLY) },
         )
     }
@@ -223,6 +244,136 @@ private fun ModeOption(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+@Composable
+private fun AudioModeSection(current: CallAudioMode, onSelect: (CallAudioMode) -> Unit) {
+    SectionCard(
+        title = "Loud or silent?",
+        body = "An ordinary app cannot reach a call's digital audio, so the assistant " +
+            "works through the handset's own speaker and microphone. That is why this " +
+            "choice costs you something either way.",
+    ) {
+        ModeOption(
+            selected = current == CallAudioMode.SPEAKER,
+            title = "Loudspeaker",
+            detail = "The full conversation works: the assistant is heard by the caller " +
+                "and hears them back, so you get a transcript. Anyone near your phone " +
+                "hears the exchange too.",
+            onSelect = { onSelect(CallAudioMode.SPEAKER) },
+        )
+        ModeOption(
+            selected = current == CallAudioMode.DISCREET,
+            title = "Silent",
+            detail = "The ringer is suppressed and nothing plays out loud. In exchange " +
+                "the microphone usually cannot hear the caller, so expect a notification " +
+                "that names the caller and why it was screened, but often no transcript.",
+            onSelect = { onSelect(CallAudioMode.DISCREET) },
+        )
+
+        if (current == CallAudioMode.DISCREET) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Silencing the ringer before it sounds needs the call screening role " +
+                    "above. Without it, grant Do Not Disturb access instead, or the phone " +
+                    "will ring briefly before the assistant picks up.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SpamListSection(
+    state: SpamListState,
+    sources: List<SpamListSource>,
+    apiKey: String,
+    refreshing: Boolean,
+    onToggleSource: (String, Boolean) -> Unit,
+    onApiKeyChange: (String) -> Unit,
+    onRefresh: () -> Unit,
+    onOpenUrl: (String) -> Unit,
+) {
+    val lastRefresh = remember(state.lastRefreshAt) {
+        if (state.lastRefreshAt == 0L) {
+            null
+        } else {
+            DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+                .format(Date(state.lastRefreshAt))
+        }
+    }
+
+    SectionCard(
+        title = "Spam lists",
+        body = "Public lists of reported nuisance numbers, downloaded to this phone once " +
+            "a day. Checks happen offline, so no number that calls you is ever sent to " +
+            "anyone.",
+    ) {
+        Text(
+            if (state.hasData) {
+                "${state.totalNumbers} numbers" +
+                    (lastRefresh?.let { ", updated $it" } ?: "")
+            } else {
+                "Not downloaded yet"
+            },
+            style = MaterialTheme.typography.bodyMedium,
+        )
+
+        Spacer(Modifier.height(12.dp))
+
+        sources.forEach { source ->
+            val status = state.sources.firstOrNull { it.sourceId == source.id }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(source.name, style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        buildString {
+                            append(source.region)
+                            append(" · ")
+                            append(source.licence)
+                            status?.lastError?.let { append(" · $it") }
+                            if (status?.lastError == null && (status?.numbersLoaded ?: 0) > 0) {
+                                append(" · ${status?.numbersLoaded} numbers")
+                            }
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (status?.lastError != null) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                    TextButton(onClick = { onOpenUrl(source.homepage) }) { Text("Source") }
+                }
+                Switch(
+                    checked = source.enabled,
+                    onCheckedChange = { onToggleSource(source.id, it) },
+                )
+            }
+        }
+
+        if (sources.any { it.apiKeyHeader != null && it.enabled }) {
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = apiKey,
+                onValueChange = onApiKeyChange,
+                label = { Text("Free api.data.gov key") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Button(onClick = onRefresh, enabled = !refreshing) {
+            Text(if (refreshing) "Updating…" else "Update now")
         }
     }
 }
@@ -337,13 +488,9 @@ private fun AdvancedSection(
     greeting: String,
     persona: String,
     maxTurns: Int,
-    searchApiKey: String,
-    searchEngineId: String,
     onGreetingChange: (String) -> Unit,
     onPersonaChange: (String) -> Unit,
     onMaxTurnsChange: (Int) -> Unit,
-    onSearchApiKeyChange: (String) -> Unit,
-    onSearchEngineIdChange: (String) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
 
@@ -374,33 +521,6 @@ private fun AdvancedSection(
                 Spacer(Modifier.width(8.dp))
                 OutlinedButton(onClick = { onMaxTurnsChange(maxTurns + 1) }) { Text("+") }
             }
-
-            Spacer(Modifier.height(16.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(16.dp))
-
-            Text(
-                "Spam lookup uses a plain web search by default. Adding Google " +
-                    "Programmable Search credentials makes it more reliable.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = searchApiKey,
-                onValueChange = onSearchApiKeyChange,
-                label = { Text("Search API key (optional)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = searchEngineId,
-                onValueChange = onSearchEngineIdChange,
-                label = { Text("Search engine ID (optional)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
         }
     }
 }

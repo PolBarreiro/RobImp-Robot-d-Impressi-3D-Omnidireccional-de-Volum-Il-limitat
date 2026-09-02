@@ -65,9 +65,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        val app = application as com.polbarreiro.aicallanswer.AiCallAnswerApp
         // The download service and the file picker both change model state from
         // outside the composition.
-        (application as com.polbarreiro.aicallanswer.AiCallAnswerApp).modelRepository.refresh()
+        app.modelRepository.refresh()
+        // Opening the app is a natural moment to pick up the day's spam lists;
+        // this is a no-op until the day is up.
+        app.refreshSpamListsInBackground()
     }
 
     private fun openUrl(url: String) {

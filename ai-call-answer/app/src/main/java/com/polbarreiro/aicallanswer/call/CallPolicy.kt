@@ -2,13 +2,14 @@ package com.polbarreiro.aicallanswer.call
 
 import com.polbarreiro.aicallanswer.data.AnswerMode
 import com.polbarreiro.aicallanswer.data.AppSettings
+import com.polbarreiro.aicallanswer.spam.SpamListRepository
 
 /** The verdict on one incoming call. */
 data class CallDecision(
     val answer: Boolean,
     val reason: String,
     val contactName: String? = null,
-    val spamVerdict: SpamVerdict? = null,
+    val spamVerdict: String? = null,
 )
 
 /**
@@ -19,7 +20,7 @@ data class CallDecision(
  */
 class CallPolicy(
     private val contacts: ContactsLookup,
-    private val spamLookup: SpamLookup,
+    private val spamLists: SpamListRepository,
 ) {
 
     suspend fun decide(number: String, settings: AppSettings): CallDecision {
@@ -49,7 +50,7 @@ class CallPolicy(
             }
 
             AnswerMode.SPAM_ONLY -> {
-                // A saved contact is never treated as spam, whatever the web says.
+                // A saved contact is never treated as spam, whatever a list says.
                 if (contactName != null) {
                     return CallDecision(
                         answer = false,
@@ -57,19 +58,24 @@ class CallPolicy(
                         contactName = contactName,
                     )
                 }
-                val verdict = spamLookup.check(
-                    number = number,
-                    apiKey = settings.searchApiKey,
-                    engineId = settings.searchEngineId,
-                )
+
+                val listState = spamLists.state.value
+                if (!listState.hasData) {
+                    return CallDecision(
+                        answer = false,
+                        reason = "No spam list downloaded yet, so the call rang through",
+                    )
+                }
+
+                val listed = spamLists.isSpam(number)
                 CallDecision(
-                    answer = verdict.isSpam,
-                    reason = if (verdict.isSpam) {
-                        "Flagged as spam - ${verdict.explanation}"
+                    answer = listed,
+                    reason = if (listed) {
+                        "Reported as spam in your downloaded lists"
                     } else {
-                        "Not flagged as spam - ${verdict.explanation}"
+                        "Not on any of your ${listState.totalNumbers} listed spam numbers"
                     },
-                    spamVerdict = verdict,
+                    spamVerdict = if (listed) "Listed as spam" else "Not listed",
                 )
             }
         }

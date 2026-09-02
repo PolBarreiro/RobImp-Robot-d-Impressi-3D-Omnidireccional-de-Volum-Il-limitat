@@ -17,6 +17,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.polbarreiro.aicallanswer.AiCallAnswerApp
 import com.polbarreiro.aicallanswer.R
+import com.polbarreiro.aicallanswer.data.CallAudioMode
 import com.polbarreiro.aicallanswer.data.CallRecord
 import com.polbarreiro.aicallanswer.data.Turn
 import com.polbarreiro.aicallanswer.speech.SpeechToText
@@ -101,12 +102,14 @@ class CallAnswerService : Service() {
         spamVerdict: String?,
         mode: String,
     ) {
+        val settings = app.settings.current()
         val record = CallRecord(
             id = System.currentTimeMillis(),
             startedAt = System.currentTimeMillis(),
             number = number,
             contactName = contactName,
             mode = mode,
+            audioMode = settings.audioMode.name,
             answered = false,
             decisionReason = reason,
             spamVerdict = spamVerdict,
@@ -118,19 +121,25 @@ class CallAnswerService : Service() {
             return
         }
 
-        // Let the ringer sound briefly. Picking up on the first fraction of a second
-        // is both jarring for the caller and a hint that nobody human is there.
-        delay(RING_BEFORE_ANSWER_MS)
+        // A beat of ringing makes the pickup feel less robotic - but in discreet
+        // mode the whole point is that nothing is heard, so it is answered at once.
+        if (settings.audioMode == CallAudioMode.SPEAKER) {
+            delay(RING_BEFORE_ANSWER_MS)
+        } else {
+            // Belt and braces: with the screening role the ringer was already
+            // suppressed in the screening response, but the broadcast fallback
+            // has no such opportunity.
+            audioController.silenceRinger()
+        }
 
         if (!acceptCall()) {
             finishWithoutAnswering(record, "The system refused the answer request")
             return
         }
 
-        audioController.engageSpeaker()
+        audioController.engage(settings.audioMode)
         updateStatus(number, getString(R.string.status_listening))
 
-        val settings = app.settings.current()
         val transcript = mutableListOf<Turn>()
 
         val speechReady = tts.init()

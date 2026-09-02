@@ -10,8 +10,10 @@ import com.polbarreiro.aicallanswer.ai.ModelDownloadService
 import com.polbarreiro.aicallanswer.ai.ModelOption
 import com.polbarreiro.aicallanswer.ai.ModelState
 import com.polbarreiro.aicallanswer.data.AnswerMode
+import com.polbarreiro.aicallanswer.data.CallAudioMode
 import com.polbarreiro.aicallanswer.data.AppSettings
 import com.polbarreiro.aicallanswer.data.CallRecord
+import com.polbarreiro.aicallanswer.spam.SpamListState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -30,6 +32,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val history: StateFlow<List<CallRecord>> = app.callHistory.records
 
+    val spamListState: StateFlow<SpamListState> = app.spamLists.state
+
+    val spamListRefreshing: StateFlow<Boolean> = app.spamLists.refreshing
+
     private val _selectedModel = MutableStateFlow(ModelCatalog.default)
     val selectedModel: StateFlow<ModelOption> = _selectedModel.asStateFlow()
 
@@ -38,15 +44,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setMode(mode: AnswerMode) = viewModelScope.launch { app.settings.setMode(mode) }
 
+    fun setAudioMode(mode: CallAudioMode) =
+        viewModelScope.launch { app.settings.setAudioMode(mode) }
+
+    fun setSourceEnabled(sourceId: String, enabled: Boolean) = viewModelScope.launch {
+        app.settings.setSourceEnabled(sourceId, enabled)
+        // The enabled set changed, so yesterday's merge is no longer what the user
+        // asked for - rebuild it now rather than at the next daily refresh.
+        app.spamLists.refreshIfStale(force = true)
+    }
+
+    fun setSpamApiKey(key: String) = viewModelScope.launch { app.settings.setSpamApiKey(key) }
+
+    fun refreshSpamLists() = viewModelScope.launch { app.spamLists.refreshIfStale(force = true) }
+
     fun setGreeting(text: String) = viewModelScope.launch { app.settings.setGreeting(text) }
 
     fun setPersona(text: String) = viewModelScope.launch { app.settings.setPersona(text) }
 
     fun setMaxTurns(turns: Int) = viewModelScope.launch { app.settings.setMaxTurns(turns) }
-
-    fun setSearchApiKey(key: String) = viewModelScope.launch { app.settings.setSearchApiKey(key) }
-
-    fun setSearchEngineId(id: String) = viewModelScope.launch { app.settings.setSearchEngineId(id) }
 
     fun setAccessToken(token: String) =
         viewModelScope.launch { app.settings.setModelAccessToken(token) }

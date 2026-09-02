@@ -9,6 +9,7 @@ import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.polbarreiro.aicallanswer.R
+import com.polbarreiro.aicallanswer.data.CallAudioMode
 import com.polbarreiro.aicallanswer.data.CallRecord
 import com.polbarreiro.aicallanswer.ui.MainActivity
 
@@ -94,7 +95,13 @@ object Notifications {
     fun postCallResult(context: Context, record: CallRecord) {
         val said = record.summary?.takeIf { it.isNotBlank() }
             ?: record.callerSaid.takeIf { it.isNotBlank() }
-            ?: context.getString(R.string.notif_result_nothing_said)
+            ?: if (record.audioMode == CallAudioMode.DISCREET.name) {
+                // Silence here means the microphone never had a chance, not that
+                // the caller said nothing. Saying so avoids a misleading push.
+                context.getString(R.string.notif_result_discreet, record.decisionReason)
+            } else {
+                context.getString(R.string.notif_result_nothing_said)
+            }
 
         val detail = buildString {
             append(said)

@@ -52,9 +52,11 @@ class PhoneStateReceiver : BroadcastReceiver() {
                         number = number,
                         reason = decision.reason,
                         contactName = decision.contactName,
-                        spamVerdict = decision.spamVerdict?.explanation,
+                        spamVerdict = decision.spamVerdict,
                         mode = settings.mode.name,
                     )
+                } else {
+                    app.refreshSpamListsInBackground()
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Could not handle the ringing call", e)
