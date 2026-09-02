@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AI Call Answer</string>
+
+    <string name="channel_results">Screened calls</string>
+    <string name="channel_results_desc">Who called and what they wanted</string>
+    <string name="channel_active_call">Call in progress</string>
+    <string name="channel_active_call_desc">Shown while the assistant is on a call</string>
+    <string name="channel_download">Model download</string>
+    <string name="channel_download_desc">Progress of the one-time voice model download</string>
+
+    <string name="notif_active_title">Answering %1$s</string>
+    <string name="notif_download_title">Downloading %1$s</string>
+    <string name="notif_result_title">%1$s called</string>
+    <string name="notif_result_nothing_said">The caller did not say anything.</string>
+
+    <string name="status_answering">Picking up…</string>
+    <string name="status_listening">Listening…</string>
+    <string name="status_silenced">Quiet mode · still listening</string>
+
+    <string name="action_speak">Speak</string>
+    <string name="action_silence">Silence</string>
+
+    <string name="unknown_number">an unknown number</string>
+    <string name="label_caller">Caller</string>
+    <string name="label_assistant">Assistant</string>
+
+    <string name="prompt_still_there">Are you still there?</string>
+    <string name="prompt_goodbye">Thank you. I will pass the message on. Goodbye.</string>
+
+    <string name="scripted_who">Sorry, could you tell me who is calling?</string>
+    <string name="scripted_why">Thank you. And what is the call about?</string>
+    <string name="scripted_close">Understood. I will pass that on. Goodbye.</string>
+</resources>
