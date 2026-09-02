@@ -23,7 +23,10 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 /** User-visible configuration, persisted across reboots. */
 data class AppSettings(
     val mode: AnswerMode = AnswerMode.OFF,
-    val audioMode: CallAudioMode = CallAudioMode.SPEAKER,
+    /** How loud the assistant starts each call. Overridable per call from the notification. */
+    val defaultSpeakerLevel: SpeakerLevel = SpeakerLevel.NORMAL,
+    /** The quiet setting, as a percentage of the phone's own call-volume range. */
+    val lowVolumePercent: Int = DEFAULT_LOW_VOLUME_PERCENT,
     val greeting: String = DEFAULT_GREETING,
     val persona: String = DEFAULT_PERSONA,
     val maxTurns: Int = 6,
@@ -39,6 +42,14 @@ data class AppSettings(
     val spamApiKey: String = "",
 ) {
     companion object {
+        /**
+         * Low enough to stop the call filling the room, high enough that the
+         * caller still hears the assistant and the microphone still hears the
+         * caller. Tunable, because handsets differ and only the user can hear
+         * the result.
+         */
+        const val DEFAULT_LOW_VOLUME_PERCENT = 30
+
         const val DEFAULT_GREETING =
             "Hello, you have reached an automated assistant. " +
                 "The person you are calling cannot take the call right now. " +
@@ -64,7 +75,11 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setMode(mode: AnswerMode) = edit { it[KEY_MODE] = mode.name }
 
-    suspend fun setAudioMode(mode: CallAudioMode) = edit { it[KEY_AUDIO_MODE] = mode.name }
+    suspend fun setDefaultSpeakerLevel(level: SpeakerLevel) =
+        edit { it[KEY_SPEAKER_LEVEL] = level.name }
+
+    suspend fun setLowVolumePercent(percent: Int) =
+        edit { it[KEY_LOW_VOLUME] = percent.coerceIn(10, 80) }
 
     suspend fun setGreeting(text: String) = edit { it[KEY_GREETING] = text }
 
@@ -100,7 +115,8 @@ class SettingsRepository(private val context: Context) {
 
     private fun Preferences.toSettings() = AppSettings(
         mode = AnswerMode.fromName(this[KEY_MODE]),
-        audioMode = CallAudioMode.fromName(this[KEY_AUDIO_MODE]),
+        defaultSpeakerLevel = SpeakerLevel.fromName(this[KEY_SPEAKER_LEVEL]),
+        lowVolumePercent = this[KEY_LOW_VOLUME] ?: AppSettings.DEFAULT_LOW_VOLUME_PERCENT,
         greeting = this[KEY_GREETING] ?: AppSettings.DEFAULT_GREETING,
         persona = this[KEY_PERSONA] ?: AppSettings.DEFAULT_PERSONA,
         maxTurns = this[KEY_MAX_TURNS] ?: 6,
@@ -140,7 +156,8 @@ class SettingsRepository(private val context: Context) {
         const val TAG = "SettingsRepository"
 
         val KEY_MODE = stringPreferencesKey("mode")
-        val KEY_AUDIO_MODE = stringPreferencesKey("audio_mode")
+        val KEY_SPEAKER_LEVEL = stringPreferencesKey("speaker_level")
+        val KEY_LOW_VOLUME = intPreferencesKey("low_volume_percent")
         val KEY_GREETING = stringPreferencesKey("greeting")
         val KEY_PERSONA = stringPreferencesKey("persona")
         val KEY_MAX_TURNS = intPreferencesKey("max_turns")

@@ -24,25 +24,49 @@ a list rings through. If no list has been downloaded yet, spam mode answers noth
 at all rather than guessing. Letting an unknown call ring is a much smaller mistake
 than having a robot answer your doctor.
 
-## Loud or silent
+## Taking control mid-call
 
-Answering a call is only half the problem; the other half is whether your phone
-starts talking out loud in the room. There is a setting for that, and it is a real
-trade-off rather than a preference:
+The assistant always uses the loudspeaker — that is the only audio path an
+ordinary app can reach. What you get instead of an on/off switch is a way to step
+in while the call is happening.
 
-| Audio mode | What you get | What it costs |
-|---|---|---|
-| **Loudspeaker** (default) | The whole conversation works. The assistant is heard by the caller, hears the reply, and you get a transcript and a summary. | Everyone near your phone hears it too. |
-| **Silent** | The ringer never sounds and nothing plays out loud. | The microphone usually cannot hear the caller, so you normally get a notification naming the caller and why it was screened, but no transcript. |
+For as long as the assistant is on a call, an ongoing notification carries two
+buttons. It is marked public and posted immediately, so it appears on the lock
+screen the moment the assistant picks up, and neither button asks you to unlock
+first — by the time you have, the caller has hung up.
 
-The reason silent mode cannot have both is the same platform limit described under
-*What this cannot do* below: the assistant works through the handset's speaker and
-microphone, because the call's digital audio is reserved for the default dialer.
-Take the speaker away and the loop is broken.
+| Button | What happens |
+|---|---|
+| **Speak** | The assistant stops mid-sentence and the call becomes an ordinary one, already connected, for you to take. It is never hung up. |
+| **Silence** | The speaker drops to the quietest setting the assistant can still work at, and it carries on. |
+| *(nothing)* | The assistant handles the call at normal volume and tells you who it was afterwards. Doing nothing needs no button. |
 
-Silencing the ringer *before* it makes a sound requires the call screening role. If
-you would rather not grant that, grant Do Not Disturb access instead and the app
-mutes the ring stream as it picks up — the phone may chirp briefly first.
+**Speak** leaves the speaker on rather than switching to the earpiece. Yanking the
+route across mid-call would cut the caller off from wherever the phone happens to
+be sitting; switching to the earpiece is one tap in your phone's own call screen.
+A call you took this way is logged as yours and gets no summary notification — you
+were there.
+
+### How quiet is quiet
+
+There is a floor, and it is not a conservative guess: turning the speaker down
+quietens **both halves** of the conversation at once. The caller hears less of the
+assistant, and the microphone hears less of the caller. At zero, neither works, so
+the quiet setting is the lowest level the conversation survives rather than the
+lowest the hardware allows.
+
+In practice that means a percentage of the phone's own call-volume range —
+handsets expose anywhere from five steps to fifteen, so a fixed number would mean
+something different on each. The default is 30%, adjustable in the app, and the
+result is clamped so it can never reach zero or drop below whatever the platform
+reports as its own minimum for the call stream.
+
+Where that floor actually sits depends on your handset's speaker and microphone,
+which no amount of arithmetic can know in advance. Make one test call after
+changing it.
+
+You can also set **Quiet** as the starting volume for every screened call, if you
+would rather not reach for the button each time.
 
 ## The model
 
@@ -100,14 +124,13 @@ config is committed here.
 | `READ_PHONE_STATE` | Noticing an incoming call and when it ends. |
 | `RECORD_AUDIO` | Hearing the caller. |
 | `READ_CONTACTS` | The "except my contacts" mode. |
-| `INTERNET` | The model download and the spam lookup. |
-| `POST_NOTIFICATIONS` | The notification that is the whole point. |
-| Do Not Disturb access | Optional. Only for silent mode without the screening role, to mute the ring stream. |
+| `INTERNET` | The model download and the daily spam list refresh. |
+| `POST_NOTIFICATIONS` | The result notification, and the Speak / Silence controls during a call. |
 
 Optionally, grant the app the **call screening role** from the home screen. With it,
-Android hands the app each incoming call *before* the phone rings, which gives the
-spam lookup time to finish. Without it, the app falls back to reacting once the
-phone is already ringing.
+Android hands the app each incoming call *before* the phone rings, so the decision
+is made without racing the ringer. Without it, the app falls back to reacting once
+the phone is already ringing, which works but leaves less room.
 
 ## What this cannot do, and why
 
@@ -118,8 +141,8 @@ into the cellular uplink, or tapping the downlink, is reserved for the platform
 dialer. `MediaRecorder.AudioSource.VOICE_CALL` has been closed to third-party apps
 since Android 10.
 
-So in loudspeaker mode the app does the only thing available to it: it answers the
-call, routes it to the **loudspeaker**, speaks the model's replies out loud, and
+So the app does the only thing available to it: it answers the call, routes it to
+the **loudspeaker**, speaks the model's replies out loud, and
 listens through the microphone. The caller hears the assistant through the
 handset's own acoustic path, and the recogniser hears the caller through the
 speaker. That works, but:
@@ -131,11 +154,11 @@ speaker. That works, but:
 - Echo cancellation is doing real work here; expect the occasional turn where the
   assistant hears itself.
 
-Silent mode is the same limitation seen from the other side. Keeping the call off
-the loudspeaker keeps your room quiet, but it also takes away the path the
-recogniser was using, so the transcript usually comes back empty. The app says so
-in the notification rather than reporting that the caller stayed silent — they
-probably did not.
+This is also why there is no true silent mode. Taking the loudspeaker away would
+keep your room quiet, but it removes the path the whole design runs on: the caller
+would stop hearing the assistant and the recogniser would stop hearing the caller.
+That is not a quieter screening call, it is an open line with nobody on it. Turning
+the volume down is as far as this can honestly go.
 
 If you want a clean digital audio path you need the app to be the **default dialer**
 with its own `InCallService` and self-managed connections, which is a much larger
@@ -152,8 +175,6 @@ Two more platform notes:
 - **Speech recognition** uses the system recogniser and prefers its offline model
   where one is installed. If no recogniser is available, the assistant still answers
   and closes politely, and the notification says the caller was not transcribed.
-- **Do Not Disturb access** is only needed for silent mode without the screening
-  role, and only to mute the ring stream.
 
 If the model is missing or fails to load, the app falls back to a short scripted
 exchange rather than sitting silent on an open line.

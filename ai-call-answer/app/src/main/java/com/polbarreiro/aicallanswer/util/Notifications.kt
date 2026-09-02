@@ -9,14 +9,19 @@ import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.polbarreiro.aicallanswer.R
-import com.polbarreiro.aicallanswer.data.CallAudioMode
 import com.polbarreiro.aicallanswer.data.CallRecord
 import com.polbarreiro.aicallanswer.ui.MainActivity
 
 object Notifications {
 
     const val CHANNEL_RESULTS = "call_results"
-    const val CHANNEL_ACTIVE_CALL = "active_call"
+
+    /**
+     * Versioned id. A channel's importance is fixed once it has been created, and
+     * this one was raised so its Speak / Silence buttons reach the lock screen on
+     * phones that already had the previous version installed.
+     */
+    const val CHANNEL_ACTIVE_CALL = "active_call_v2"
     const val CHANNEL_DOWNLOAD = "model_download"
 
     const val ID_ACTIVE_CALL = 1001
@@ -24,6 +29,11 @@ object Notifications {
 
     fun createChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
+
+        // Superseded by CHANNEL_ACTIVE_CALL, which needed a new id to take a
+        // higher importance. Left behind it would show as a dead channel in the
+        // app's notification settings.
+        runCatching { manager.deleteNotificationChannel("active_call") }
 
         manager.createNotificationChannel(
             NotificationChannel(
@@ -39,10 +49,16 @@ object Notifications {
             NotificationChannel(
                 CHANNEL_ACTIVE_CALL,
                 context.getString(R.string.channel_active_call),
-                NotificationManager.IMPORTANCE_LOW,
+                // High, so the controls appear as a banner and on the lock screen
+                // the moment the assistant picks up - but silent, because a chime
+                // during a live call would be played straight down the line.
+                NotificationManager.IMPORTANCE_HIGH,
             ).apply {
                 description = context.getString(R.string.channel_active_call_desc)
                 setShowBadge(false)
+                setSound(null, null)
+                enableVibration(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             },
         )
 
@@ -58,9 +74,26 @@ object Notifications {
         )
     }
 
-    /** The notification shown while the assistant is holding a call. */
-    fun activeCall(context: Context, number: String, status: String): Notification =
-        NotificationCompat.Builder(context, CHANNEL_ACTIVE_CALL)
+    /**
+     * The notification shown while the assistant is holding a call, carrying the
+     * two controls that let the user step in.
+     *
+     * This is the only interface available mid-call: the phone is usually locked
+     * and against the user's leg. So it is marked public, so the buttons render on
+     * the lock screen, and immediate, so it appears the instant the assistant
+     * picks up rather than after the usual foreground-service delay. Neither
+     * button asks the user to unlock first - by the time they have, the caller has
+     * hung up.
+     */
+    fun activeCall(
+        context: Context,
+        number: String,
+        status: String,
+        silenced: Boolean,
+        takeOverIntent: PendingIntent,
+        silenceIntent: PendingIntent,
+    ): Notification {
+        val builder = NotificationCompat.Builder(context, CHANNEL_ACTIVE_CALL)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(context.getString(R.string.notif_active_title, number))
             .setContentText(status)
@@ -68,7 +101,26 @@ object Notifications {
             .setOnlyAlertOnce(true)
             .setContentIntent(openApp(context))
             .setCategory(NotificationCompat.CATEGORY_CALL)
-            .build()
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .addAction(
+                R.drawable.ic_notification,
+                context.getString(R.string.action_speak),
+                takeOverIntent,
+            )
+
+        // Once it is quiet there is nothing left for the button to do, so it goes
+        // away rather than sitting there inert.
+        if (!silenced) {
+            builder.addAction(
+                R.drawable.ic_notification,
+                context.getString(R.string.action_silence),
+                silenceIntent,
+            )
+        }
+        return builder.build()
+    }
 
     fun download(context: Context, label: String, done: Long, total: Long): Notification {
         val builder = NotificationCompat.Builder(context, CHANNEL_DOWNLOAD)
@@ -95,13 +147,7 @@ object Notifications {
     fun postCallResult(context: Context, record: CallRecord) {
         val said = record.summary?.takeIf { it.isNotBlank() }
             ?: record.callerSaid.takeIf { it.isNotBlank() }
-            ?: if (record.audioMode == CallAudioMode.DISCREET.name) {
-                // Silence here means the microphone never had a chance, not that
-                // the caller said nothing. Saying so avoids a misleading push.
-                context.getString(R.string.notif_result_discreet, record.decisionReason)
-            } else {
-                context.getString(R.string.notif_result_nothing_said)
-            }
+            ?: context.getString(R.string.notif_result_nothing_said)
 
         val detail = buildString {
             append(said)

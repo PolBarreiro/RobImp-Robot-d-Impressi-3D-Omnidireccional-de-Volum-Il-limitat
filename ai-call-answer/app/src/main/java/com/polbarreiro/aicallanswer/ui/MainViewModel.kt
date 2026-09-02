@@ -10,7 +10,7 @@ import com.polbarreiro.aicallanswer.ai.ModelDownloadService
 import com.polbarreiro.aicallanswer.ai.ModelOption
 import com.polbarreiro.aicallanswer.ai.ModelState
 import com.polbarreiro.aicallanswer.data.AnswerMode
-import com.polbarreiro.aicallanswer.data.CallAudioMode
+import com.polbarreiro.aicallanswer.data.SpeakerLevel
 import com.polbarreiro.aicallanswer.data.AppSettings
 import com.polbarreiro.aicallanswer.data.CallRecord
 import com.polbarreiro.aicallanswer.spam.SpamListState
@@ -44,8 +44,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setMode(mode: AnswerMode) = viewModelScope.launch { app.settings.setMode(mode) }
 
-    fun setAudioMode(mode: CallAudioMode) =
-        viewModelScope.launch { app.settings.setAudioMode(mode) }
+    fun setDefaultSpeakerLevel(level: SpeakerLevel) =
+        viewModelScope.launch { app.settings.setDefaultSpeakerLevel(level) }
+
+    fun setLowVolumePercent(percent: Int) =
+        viewModelScope.launch { app.settings.setLowVolumePercent(percent) }
 
     fun setSourceEnabled(sourceId: String, enabled: Boolean) = viewModelScope.launch {
         app.settings.setSourceEnabled(sourceId, enabled)

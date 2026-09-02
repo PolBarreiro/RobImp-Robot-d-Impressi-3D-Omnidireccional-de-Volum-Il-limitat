@@ -13,10 +13,13 @@
     <string name="notif_download_title">Downloading %1$s</string>
     <string name="notif_result_title">%1$s called</string>
     <string name="notif_result_nothing_said">The caller did not say anything.</string>
-    <string name="notif_result_discreet">Answered discreetly, so the call was not transcribed. %1$s</string>
 
     <string name="status_answering">Picking up…</string>
     <string name="status_listening">Listening…</string>
+    <string name="status_silenced">Quiet mode · still listening</string>
+
+    <string name="action_speak">Speak</string>
+    <string name="action_silence">Silence</string>
 
     <string name="unknown_number">an unknown number</string>
     <string name="label_caller">Caller</string>

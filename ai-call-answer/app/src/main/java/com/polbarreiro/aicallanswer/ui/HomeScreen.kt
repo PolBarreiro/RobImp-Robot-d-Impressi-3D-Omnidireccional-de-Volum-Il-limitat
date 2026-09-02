@@ -25,6 +25,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,7 +44,7 @@ import androidx.compose.ui.unit.dp
 import com.polbarreiro.aicallanswer.ai.ModelCatalog
 import com.polbarreiro.aicallanswer.ai.ModelState
 import com.polbarreiro.aicallanswer.data.AnswerMode
-import com.polbarreiro.aicallanswer.data.CallAudioMode
+import com.polbarreiro.aicallanswer.data.SpeakerLevel
 import com.polbarreiro.aicallanswer.data.CallRecord
 import com.polbarreiro.aicallanswer.spam.SpamListSource
 import com.polbarreiro.aicallanswer.spam.SpamListState
@@ -116,7 +117,12 @@ fun HomeScreen(
             }
 
             item {
-                AudioModeSection(current = settings.audioMode, onSelect = model::setAudioMode)
+                SpeakerSection(
+                    level = settings.defaultSpeakerLevel,
+                    lowPercent = settings.lowVolumePercent,
+                    onLevelChange = model::setDefaultSpeakerLevel,
+                    onLowPercentChange = model::setLowVolumePercent,
+                )
             }
 
             if (settings.mode == AnswerMode.SPAM_ONLY) {
@@ -249,40 +255,86 @@ private fun ModeOption(
 }
 
 @Composable
-private fun AudioModeSection(current: CallAudioMode, onSelect: (CallAudioMode) -> Unit) {
+private fun SpeakerSection(
+    level: SpeakerLevel,
+    lowPercent: Int,
+    onLevelChange: (SpeakerLevel) -> Unit,
+    onLowPercentChange: (Int) -> Unit,
+) {
     SectionCard(
-        title = "Loud or silent?",
-        body = "An ordinary app cannot reach a call's digital audio, so the assistant " +
-            "works through the handset's own speaker and microphone. That is why this " +
-            "choice costs you something either way.",
+        title = "While the assistant is on a call",
+        body = "The call runs on the loudspeaker - that is the only audio path an " +
+            "ordinary app can reach. Two buttons appear on your lock screen for as " +
+            "long as the call lasts, so you can step in without unlocking.",
     ) {
-        ModeOption(
-            selected = current == CallAudioMode.SPEAKER,
-            title = "Loudspeaker",
-            detail = "The full conversation works: the assistant is heard by the caller " +
-                "and hears them back, so you get a transcript. Anyone near your phone " +
-                "hears the exchange too.",
-            onSelect = { onSelect(CallAudioMode.SPEAKER) },
+        ControlExplainer(
+            title = "Speak",
+            detail = "The assistant stops talking and the call becomes an ordinary one, " +
+                "already connected, for you to take. It is never hung up. The speaker " +
+                "stays on - switch to the earpiece in your phone's own call screen.",
         )
-        ModeOption(
-            selected = current == CallAudioMode.DISCREET,
-            title = "Silent",
-            detail = "The ringer is suppressed and nothing plays out loud. In exchange " +
-                "the microphone usually cannot hear the caller, so expect a notification " +
-                "that names the caller and why it was screened, but often no transcript.",
-            onSelect = { onSelect(CallAudioMode.DISCREET) },
+        ControlExplainer(
+            title = "Silence",
+            detail = "Turns the speaker down to the quietest setting the assistant can " +
+                "still work at, and lets it carry on.",
+        )
+        ControlExplainer(
+            title = "Ignore them",
+            detail = "Do nothing and the assistant handles the call at normal volume, " +
+                "then tells you who it was.",
         )
 
-        if (current == CallAudioMode.DISCREET) {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Silencing the ringer before it sounds needs the call screening role " +
-                    "above. Without it, grant Do Not Disturb access instead, or the phone " +
-                    "will ring briefly before the assistant picks up.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        Spacer(Modifier.height(16.dp))
+        HorizontalDivider()
+        Spacer(Modifier.height(16.dp))
+
+        Text("Starting volume", style = MaterialTheme.typography.titleSmall)
+        ModeOption(
+            selected = level == SpeakerLevel.NORMAL,
+            title = "Normal",
+            detail = "Whatever your call volume is already set to.",
+            onSelect = { onLevelChange(SpeakerLevel.NORMAL) },
+        )
+        ModeOption(
+            selected = level == SpeakerLevel.LOW,
+            title = "Quiet",
+            detail = "Start every screened call turned down, without having to reach " +
+                "for the Silence button.",
+            onSelect = { onLevelChange(SpeakerLevel.LOW) },
+        )
+
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "How quiet is quiet: $lowPercent% of this phone's call volume",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Text(
+            "Turning the speaker down quietens both halves of the conversation at " +
+                "once - what the caller hears, and what the microphone picks up of " +
+                "them. It never goes to zero, but how low it can usefully go depends " +
+                "on your handset, so this is worth a test call.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        Slider(
+            value = lowPercent.toFloat(),
+            onValueChange = { onLowPercentChange(it.toInt()) },
+            valueRange = 10f..80f,
+            steps = 13,
+        )
+    }
+}
+
+@Composable
+private fun ControlExplainer(title: String, detail: String) {
+    Column(Modifier.padding(vertical = 6.dp)) {
+        Text(title, style = MaterialTheme.typography.titleSmall)
+        Text(
+            detail,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -554,8 +606,11 @@ private fun CallRow(record: CallRecord) {
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                if (record.answered) "Answered · ${record.decisionReason}"
-                else "Rang through · ${record.decisionReason}",
+                when {
+                    record.takenOver -> "You took this call · ${record.decisionReason}"
+                    record.answered -> "Answered · ${record.decisionReason}"
+                    else -> "Rang through · ${record.decisionReason}"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

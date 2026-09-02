@@ -6,7 +6,6 @@ import android.telecom.CallScreeningService
 import android.util.Log
 import com.polbarreiro.aicallanswer.AiCallAnswerApp
 import com.polbarreiro.aicallanswer.data.AnswerMode
-import com.polbarreiro.aicallanswer.data.CallAudioMode
 import com.polbarreiro.aicallanswer.data.CallRecord
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,8 +20,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * decision than racing the ringer from a broadcast.
  *
  * The call is always allowed through - this app answers calls, it never blocks
- * them - but in discreet mode the response also asks the platform to skip the
- * ringer, which is the only way to keep a screened call genuinely silent.
+ * them. Deciding here rather than on the ringing broadcast simply buys time.
  */
 class AiCallScreeningService : CallScreeningService() {
 
@@ -51,17 +49,9 @@ class AiCallScreeningService : CallScreeningService() {
             }
         }
 
-        val silence = outcome?.decision?.answer == true &&
-            outcome.audioMode == CallAudioMode.DISCREET
-
-        val response = CallResponse.Builder()
-            .apply {
-                if (silence && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    setSilenceCall(true)
-                }
-            }
-            .build()
-        respondToCall(callDetails, response)
+        // The call is always allowed through untouched - this app answers calls,
+        // it never blocks or silences them.
+        respondToCall(callDetails, CallResponse.Builder().build())
 
         if (outcome == null) {
             // Either the assistant is switched off, or the decision overran its
@@ -77,7 +67,6 @@ class AiCallScreeningService : CallScreeningService() {
         if (settings.mode == AnswerMode.OFF) return null
         return Outcome(
             decision = app.callPolicy.decide(number, settings),
-            audioMode = settings.audioMode,
             mode = settings.mode.name,
         )
     }
@@ -121,7 +110,6 @@ class AiCallScreeningService : CallScreeningService() {
 
     private data class Outcome(
         val decision: CallDecision,
-        val audioMode: CallAudioMode,
         val mode: String,
     )
 

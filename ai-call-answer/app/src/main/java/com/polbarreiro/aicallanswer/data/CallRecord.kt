@@ -18,8 +18,9 @@ data class CallRecord(
     /** Contact display name when the number is known, otherwise null. */
     val contactName: String? = null,
     val mode: String,
-    val audioMode: String = CallAudioMode.SPEAKER.name,
     val answered: Boolean,
+    /** True when the user pressed Speak and finished the call themselves. */
+    val takenOver: Boolean = false,
     /** Why the assistant did or did not pick up, e.g. "not in contacts". */
     val decisionReason: String,
     val spamVerdict: String? = null,
